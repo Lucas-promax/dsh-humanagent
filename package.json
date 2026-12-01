@@ -1,0 +1,42 @@
+{
+  "name": "dsh-humanagent",
+  "version": "0.1.0",
+  "description": "倒反天罡！让你成为deepseek的子代理",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/plugin.mjs",
+    "./client": "./web/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "web",
+    "cordis.patch.yml",
+    "assets/crafter.png"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": []
+    }
+  },
+  "engines": {
+    "node": ">=24.9.0",
+    "dsh": "0.2.1-rc.5"
+  },
+  "scripts": {
+    "test": "node --test --test-isolation=none"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lucas-promax/dsh-humanagent.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Lucas-promax/dsh-humanagent/issues"
+  },
+  "homepage": "https://github.com/Lucas-promax/dsh-humanagent#readme"
+}

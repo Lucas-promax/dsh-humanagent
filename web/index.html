@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>人工任务工作台 · DSH</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button id="sidebar-toggle" class="sidebar-toggle" type="button" aria-controls="session-sidebar" aria-expanded="true" aria-label="收起会话列表" title="收起会话列表">
+      <span class="sidebar-icon" aria-hidden="true"></span>
+    </button>
+    <h1>人工任务工作台</h1>
+    <details class="toolbox" id="toolbox" hidden>
+      <summary><span class="toolbox-icon" aria-hidden="true">⚙</span> 工具</summary>
+      <div class="toolbox-menu">
+        <button id="open-file-viewer" type="button">
+          <span class="file-tool-icon" aria-hidden="true"></span>
+          <span><strong>本地文件查看器</strong><small>输入工作区路径，预览文本或图片</small></span>
+        </button>
+      </div>
+    </details>
+    <span id="connection" class="connection" role="status" data-state="loading">正在连接</span>
+  </header>
+
+  <main class="shell" id="shell">
+    <aside class="sidebar" id="session-sidebar" aria-labelledby="queue-heading">
+      <header class="sidebar-head">
+        <h2 id="queue-heading">代理会话</h2>
+        <span id="pending" class="badge amber" hidden></span>
+      </header>
+      <nav id="task-tabs" class="task-tabs" aria-label="子代理会话"></nav>
+    </aside>
+    <section class="workbench" aria-labelledby="conversation-title">
+      <header class="conversation-head">
+        <h2 id="conversation-title">会话</h2>
+        <span id="conversation-alias" class="alias" hidden></span>
+      </header>
+      <div id="task" class="task-area"><p class="metadata">正在加载会话…</p></div>
+      <div id="composer" class="composer" hidden></div>
+    </section>
+  </main>
+  <dialog id="file-dialog" class="file-dialog" aria-labelledby="file-viewer-title">
+    <header class="file-dialog-head">
+      <h2 id="file-viewer-title">本地文件查看器</h2>
+      <form method="dialog"><button class="small" aria-label="关闭文件查看器">关闭</button></form>
+    </header>
+    <div id="file-viewer" class="file-viewer"></div>
+  </dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

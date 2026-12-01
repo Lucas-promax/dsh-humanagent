@@ -1,0 +1,104 @@
+.dsh-humanagent-notice {
+  box-sizing: border-box;
+  position: absolute;
+  inset: 54px 12px auto;
+  margin-inline: auto;
+  width: min(620px, calc(100% - 24px));
+  padding: 13px 15px 13px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  color-scheme: light;
+  color: #17243b;
+  background: #fffdfa;
+  border: 1px solid #f1cd87;
+  border-inline-start: 4px solid #d88f28;
+  border-radius: 12px;
+  box-shadow: 0 14px 34px -8px #131f3a38, 0 3px 8px #131f3a13;
+  pointer-events: auto;
+}
+.dsh-humanagent-notice-info {
+  flex: 1 1 230px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+.dsh-humanagent-notice-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid #f2d7a5;
+  border-radius: 9px;
+  color: #975411;
+  background: #fff2d7;
+  font: 700 17px/1 system-ui, sans-serif;
+}
+.dsh-humanagent-notice-icon::after {
+  content: '';
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  inset: -3px -3px auto auto;
+  border-radius: 50%;
+  background: #d88f28;
+  box-shadow: 0 0 0 2px #fffdfa;
+}
+.dsh-humanagent-notice-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 7px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.dsh-humanagent-notice-alias {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: #834511;
+  background: #ffefcd;
+  font-size: 11px;
+}
+.dsh-humanagent-notice-description {
+  margin: 3px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #53637a;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.dsh-humanagent-notice-actions {
+  margin-inline-start: auto;
+  display: flex;
+  gap: 6px;
+}
+.dsh-humanagent-notice-actions > :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  border: 1px solid #e2e7ef;
+  border-radius: 7px;
+  background: #f4f6fa;
+  color: #46556e;
+  cursor: pointer;
+  text-decoration: none;
+  font: 620 12px/1.4 system-ui, sans-serif;
+  white-space: nowrap;
+}
+.dsh-humanagent-notice-actions > button:hover { background: #e9edf5; }
+.dsh-humanagent-notice-actions > a { border-color: #efca80; background: #ffe5b0; color: #6c3c10; }
+.dsh-humanagent-notice-actions > a:hover { background: #ffda8d; }
+.dsh-humanagent-notice-actions > :focus-visible { outline: 2px solid #9f5b16; outline-offset: 2px; }
+
+@media (max-width: 540px) {
+  .dsh-humanagent-notice { inset-block-start: 10px; }
+}
