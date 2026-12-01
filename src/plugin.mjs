@@ -10,11 +10,12 @@ import { mountWorkbench } from './workbench.mjs';
 import { attachmentLimit, buildCompletionRequest } from './dsh-content.mjs';
 import { restoreNativeHistory } from './history.mjs';
 import { WorkbenchSettings } from './settings.mjs';
+import { WorkbenchTerminals } from './terminals.mjs';
 
 export const name = 'humanagent';
 export const inject = [
   'llm', 'tools', 'subagents', 'sessions', 'sessionProjections', 'sessionQuery', 'sessionPersistence',
-  'workspaceRegistry', 'attachments', 'systemPrompt', 'webServer', 'connection',
+  'workspaceRegistry', 'attachments', 'systemPrompt', 'webServer', 'connection', 'subprocess',
 ];
 
 const provider = 'registered-agents';
@@ -37,10 +38,12 @@ export async function apply(ctx) {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   await (await open(path, 'a', 0o600)).close();
   const tasks = new Tasks(path, ctx.attachments);
+  const terminals = new WorkbenchTerminals(ctx.subprocess, ctx.logger);
   const lifetime = new AbortController();
-  ctx.effect(() => () => {
+  ctx.effect(() => async () => {
     lifetime.abort();
     tasks.close();
+    await terminals.closeAll();
   });
   const restoreHistory = restoreNativeHistory(ctx, tasks, registry, provider, lifetime.signal);
 
@@ -108,16 +111,27 @@ export async function apply(ctx) {
 
   const adapter = ctx.llm.registerAdapter([provider], new RegisteredAgentAdapter());
   mountWorkbench(ctx, {
-    registry, settings, tasks, restoreHistory,
+    registry, settings, tasks, terminals, restoreHistory,
     catalogChanged: () => adapter.replace([provider]),
   });
 
   ctx.systemPrompt.section({
-    name: 'humanagent:attachment-delegation',
+    name: 'humanagent:delegation',
     order: ctx.systemPrompt.getSectionOrder('TOOL_SUBAGENT'),
     text({ scope }) {
-      if (!ctx.tools.get('subagent_with_attachments', scope) || !ctx.tools.get('list_subagent_models', scope)) return '';
-      return 'Use subagent for regular delegation. To forward uploaded images and files from the latest user message, use subagent_with_attachments with an exact provider and model allowed by list_subagent_models.';
+      if (!ctx.tools.get('subagent', scope)) return '';
+      const guidance = [
+        'Inspect subagent configuration or implementation only if the user explicitly asks for that inspection. A request to delegate does not authorize searching local files, running commands to inspect configuration, or probing service endpoints, even if delegation fails.',
+      ];
+      if (ctx.tools.get('list_subagent_models', scope)) {
+        guidance.push('When the user names a subagent or model, first use list_subagent_models to find the authorized route. Delegate with the exact provider and model it returns. If no matching route is listed, tell the user it is unavailable in this session.');
+        if (ctx.tools.get('subagent_with_attachments', scope)) {
+          guidance.push('Use subagent for regular delegation. To forward uploaded images and files from the latest user message, use subagent_with_attachments with the same authorized provider and model.');
+        }
+      } else {
+        guidance.push('If the user asks to delegate to a named subagent or model, tell the user that this session does not support selecting a named route.');
+      }
+      return guidance.join('\n');
     },
   });
 

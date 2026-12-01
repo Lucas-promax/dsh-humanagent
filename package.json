@@ -1,6 +1,6 @@
 {
   "name": "dsh-humanagent",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "倒反天罡！让你成为deepseek的子代理",
   "private": true,
   "type": "module",

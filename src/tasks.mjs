@@ -28,6 +28,8 @@ export class Tasks {
         status TEXT NOT NULL, files TEXT NOT NULL, reply TEXT
       );
       CREATE TABLE IF NOT EXISTS historyState (key TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS archivedConversations (conversationId TEXT PRIMARY KEY);
+      CREATE INDEX IF NOT EXISTS tasksByConversation ON tasks (conversationId);
     `);
   }
 
@@ -45,16 +47,11 @@ export class Tasks {
 
   restore(tasks) {
     const insert = this.#db.prepare(`INSERT OR IGNORE INTO tasks (${columns}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-    this.#db.exec('BEGIN');
-    try {
+    this.#transaction(() => {
       for (const { conversationId, messageId, alias, label, prompt, createdAt, status, files, reply } of tasks) {
         insert.run(taskId(conversationId, messageId), conversationId, alias, label, prompt, createdAt, status, JSON.stringify(files), reply ?? null);
       }
-      this.#db.exec('COMMIT');
-    } catch (error) {
-      this.#db.exec('ROLLBACK');
-      throw error;
-    }
+    });
   }
 
   async request(alias, input, signal) {
@@ -75,14 +72,18 @@ export class Tasks {
     const label = String(input.label || '子代理任务').slice(0, 160);
     const prompt = String(input.prompt || '').slice(0, 100_000);
     const createdAt = new Date().toISOString();
-    const opened = this.#db.prepare(`
+    const opened = this.#transaction(() => {
+      const result = this.#db.prepare(`
       INSERT INTO tasks (${columns}) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, NULL)
       ON CONFLICT(id) DO UPDATE SET status = 'pending' WHERE tasks.status <> 'submitted'
-    `).run(id, conversationId, alias, label, prompt, createdAt, JSON.stringify(files));
+      `).run(id, conversationId, alias, label, prompt, createdAt, JSON.stringify(files));
+      if (result.changes) this.#db.prepare('DELETE FROM archivedConversations WHERE conversationId = ?').run(conversationId);
+      return result;
+    });
     if (!opened.changes) return this.#lookup(id).reply;
 
     const { promise, resolve } = Promise.withResolvers();
-    this.#waiting.set(id, { promise, resolve });
+    this.#waiting.set(id, { conversationId, promise, resolve });
     const cancel = () => {
       this.#waiting.delete(id);
       resolve();
@@ -97,10 +98,26 @@ export class Tasks {
 
   summarize() {
     return this.#db.prepare(`
-      SELECT id, conversationId, alias, label, createdAt, status FROM tasks ORDER BY createdAt DESC, rowid DESC
-    `).all().map(({ id, conversationId, alias, label, createdAt, status }) => ({
-      id, conversationId, alias, label, createdAt, status: this.#status(id, status),
+      SELECT id, tasks.conversationId, alias, label, createdAt, status,
+        archivedConversations.conversationId IS NOT NULL AS archived
+      FROM tasks LEFT JOIN archivedConversations USING (conversationId)
+      ORDER BY createdAt DESC, tasks.rowid DESC
+    `).all().map(({ id, conversationId, alias, label, createdAt, status, archived }) => ({
+      id, conversationId, alias, label, createdAt, status: this.#status(id, status), archived: Boolean(archived),
     }));
+  }
+
+  setArchived(ids, archived) {
+    if (typeof archived !== 'boolean' || !Array.isArray(ids) || !ids.length ||
+        ids.some((id) => typeof id !== 'string' || !id.length || id.length > 200)) {
+      throw new InputError('归档请求无效。');
+    }
+    const pending = new Set([...this.#waiting.values()].map(({ conversationId }) => conversationId));
+    const update = this.#db.prepare(archived
+      ? 'INSERT OR IGNORE INTO archivedConversations SELECT conversationId FROM tasks WHERE conversationId = ? LIMIT 1'
+      : 'DELETE FROM archivedConversations WHERE conversationId = ?');
+    return this.#transaction(() => [...new Set(ids)].filter((id) =>
+      (!archived || !pending.has(id)) && update.run(id).changes));
   }
 
   pending() {
@@ -147,6 +164,18 @@ export class Tasks {
   #status(id, status) {
     if (status === 'pending' && !this.#waiting.has(id)) return 'cancelled';
     return status;
+  }
+
+  #transaction(work) {
+    this.#db.exec('BEGIN');
+    try {
+      const result = work();
+      this.#db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.#db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   #lookup(id) {

@@ -1,6 +1,6 @@
 import { InputError, readJSON, writePrivateJSON } from './registry.mjs';
 
-const defaults = Object.freeze({ fileViewer: true, sendShortcut: 'enter', workbenchTheme: 'light' });
+const defaults = Object.freeze({ fileViewer: true, terminal: true, sendShortcut: 'enter', workbenchTheme: 'light' });
 
 export class WorkbenchSettings {
   #value = defaults;
@@ -37,12 +37,13 @@ function validatedUpdate(previous, changes) {
   }
   const {
     fileViewer = previous.fileViewer,
+    terminal = previous.terminal,
     sendShortcut = previous.sendShortcut,
     workbenchTheme = previous.workbenchTheme,
   } = changes;
-  if (typeof fileViewer !== 'boolean' || !['enter', 'ctrl-enter'].includes(sendShortcut) ||
+  if (typeof fileViewer !== 'boolean' || typeof terminal !== 'boolean' || !['enter', 'ctrl-enter'].includes(sendShortcut) ||
       !['light', 'dark', 'system'].includes(workbenchTheme)) {
     throw new InputError('工作台设置值无效。');
   }
-  return Object.freeze({ fileViewer, sendShortcut, workbenchTheme });
+  return Object.freeze({ fileViewer, terminal, sendShortcut, workbenchTheme });
 }

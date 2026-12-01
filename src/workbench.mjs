@@ -11,9 +11,16 @@ const assets = {
   'settings.css': ['settings.css', 'text/css; charset=utf-8'],
   'file-viewer.html': ['file-viewer.html', 'text/html; charset=utf-8'],
   'file-viewer.js': ['file-viewer.js', 'text/javascript; charset=utf-8'],
+  'icons.js': ['icons.js', 'text/javascript; charset=utf-8'],
+  'voice.js': ['voice.js', 'text/javascript; charset=utf-8'],
+  'workbench-window.js': ['workbench-window.js', 'text/javascript; charset=utf-8'],
+  'terminal.js': ['terminal.js', 'text/javascript; charset=utf-8'],
+  'vendor/xterm.mjs': ['vendor/xterm.mjs', 'text/javascript; charset=utf-8'],
+  'vendor/xterm.css': ['vendor/xterm.css', 'text/css; charset=utf-8'],
 };
 
-export function mountWorkbench(ctx, { registry, settings, tasks, catalogChanged, restoreHistory }) {
+export function mountWorkbench(ctx, dependencies) {
+  const { settings } = dependencies;
   const connection = ctx.connection;
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
@@ -54,7 +61,7 @@ export function mountWorkbench(ctx, { registry, settings, tasks, catalogChanged,
           return;
         }
 
-        await handleApi(ctx, req, res, relative, { registry, settings, tasks, catalogChanged, restoreHistory });
+        await handleApi(ctx, req, res, relative, url.searchParams, dependencies);
       } catch (error) {
         if (res.destroyed || res.writableEnded) return;
         if (error instanceof InputError) return json(res, error.status, { error: error.message });
@@ -65,22 +72,20 @@ export function mountWorkbench(ctx, { registry, settings, tasks, catalogChanged,
   }), 'humanagent: workbench route');
 }
 
-async function handleApi(ctx, req, res, path, { registry, settings, tasks, catalogChanged, restoreHistory }) {
+async function handleApi(ctx, req, res, path, query, { registry, settings, tasks, terminals, catalogChanged, restoreHistory }) {
   if (path === 'api/settings') {
     if (req.method === 'GET') return json(res, 200, settings.value);
-    if (req.method === 'POST') return json(res, 200, await settings.update(await readJson(req)));
+    if (req.method === 'POST') {
+      const value = await settings.update(await readJson(req));
+      if (!value.terminal) await terminals.closeAll();
+      return json(res, 200, value);
+    }
   }
 
   if (path === 'api/tools/file' && req.method === 'POST') {
     if (!settings.value.fileViewer) throw new InputError('本地文件查看器已在插件设置中关闭。', 403);
     const { path: filePath, taskId } = await readJson(req) ?? {};
-    let cwd;
-    if (taskId !== undefined) {
-      if (typeof taskId !== 'string' || !/^[0-9a-f-]{1,64}$/.test(taskId)) throw new InputError('会话标识无效。');
-      const id = tasks.conversationForTask(taskId);
-      const header = ctx.sessions.get(id)?.header ?? (await ctx.sessionPersistence.stat(id))?.header;
-      cwd = header?.cwd;
-    }
+    const cwd = taskId === undefined ? undefined : await taskDirectory(ctx, tasks, taskId);
     const roots = ctx.workspaceRegistry.list().map(({ path }) => path);
     const file = await previewWorkspaceFile(filePath, { cwd, roots });
     if (!settings.value.fileViewer) throw new InputError('本地文件查看器已在插件设置中关闭。', 403);
@@ -94,6 +99,35 @@ async function handleApi(ctx, req, res, path, { registry, settings, tasks, catal
     });
     res.end(file.data);
     return;
+  }
+
+  if (path === 'api/tools/terminal' && req.method === 'POST') {
+    requireTerminal(req, settings);
+    const controller = responseAbort(res);
+    const input = await readJson(req);
+    const cwd = await taskDirectory(ctx, tasks, input?.taskId);
+    if (!cwd) throw new InputError('会话的工作目录不可用。', 404);
+    requireTerminal(req, settings);
+    const opened = await terminals.open(cwd, input, controller.signal);
+    if (res.destroyed) await terminals.close(opened.id);
+    else json(res, 201, opened);
+    return;
+  }
+  const terminal = /^api\/tools\/terminal\/([0-9a-f-]{36})$/.exec(path);
+  if (terminal) {
+    requireTerminal(req, settings);
+    const [, id] = terminal;
+    if (req.method === 'GET') return json(res, 200, await terminals.read(id, Number(query.get('offset')), responseAbort(res).signal));
+    if (req.method === 'POST') {
+      const body = await readJson(req);
+      requireTerminal(req, settings);
+      await terminals.update(id, body);
+      return json(res, 200, { ok: true });
+    }
+    if (req.method === 'DELETE') {
+      await terminals.close(id);
+      return json(res, 200, { ok: true });
+    }
   }
 
   if (path === 'api/agents') {
@@ -121,6 +155,10 @@ async function handleApi(ctx, req, res, path, { registry, settings, tasks, catal
     return json(res, 200, { tasks: tasks.summarize(), aliases, settings: settings.value });
   }
   if (path === 'api/tasks/pending' && req.method === 'GET') return json(res, 200, tasks.pending());
+  if (path === 'api/conversations/archive' && req.method === 'POST') {
+    const { ids, archived } = await readJson(req) ?? {};
+    return json(res, 200, { changed: tasks.setArchived(ids, archived) });
+  }
   const task = /^api\/tasks\/([0-9a-f-]+)(?:\/(reply|files\/(\d+)))?$/.exec(path);
   if (task) {
     const [, id, action, index] = task;
@@ -140,6 +178,28 @@ async function handleApi(ctx, req, res, path, { registry, settings, tasks, catal
     }
   }
   throw new InputError('接口不存在。', 404);
+}
+
+async function taskDirectory(ctx, tasks, taskId) {
+  if (typeof taskId !== 'string' || !/^[0-9a-f-]{1,64}$/.test(taskId)) throw new InputError('会话标识无效。');
+  const id = tasks.conversationForTask(taskId);
+  const header = ctx.sessions.get(id)?.header ?? (await ctx.sessionPersistence.stat(id))?.header;
+  return header?.cwd;
+}
+
+function requireTerminal(req, settings) {
+  if (req.headers['x-humanagent-terminal'] !== '1' ||
+      (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')) {
+    throw new InputError('请在工作台中使用终端。', 403);
+  }
+  if (!settings.value.terminal) throw new InputError('终端已在插件设置中关闭。', 403);
+}
+
+function responseAbort(res) {
+  const controller = new AbortController();
+  if (res.destroyed) controller.abort();
+  else res.once('close', () => controller.abort());
+  return controller;
 }
 
 function json(res, status, value) {

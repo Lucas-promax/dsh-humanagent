@@ -23,17 +23,47 @@ test('workbench preferences default to light, load prior settings and persist in
   const path = join(directory, 'settings.json');
   const settings = new WorkbenchSettings(path);
   await settings.load();
-  assert.deepEqual(settings.value, { fileViewer: true, sendShortcut: 'enter', workbenchTheme: 'light' });
+  assert.deepEqual(settings.value, { fileViewer: true, terminal: true, sendShortcut: 'enter', workbenchTheme: 'light' });
   await writeFile(path, JSON.stringify({ fileViewer: false, sendShortcut: 'ctrl-enter' }), { mode: 0o600 });
   await settings.load();
-  assert.deepEqual(settings.value, { fileViewer: false, sendShortcut: 'ctrl-enter', workbenchTheme: 'light' });
-  await Promise.all([settings.update({ fileViewer: true }), settings.update({ workbenchTheme: 'system' })]);
+  assert.deepEqual(settings.value, { fileViewer: false, terminal: true, sendShortcut: 'ctrl-enter', workbenchTheme: 'light' });
+  await Promise.all([settings.update({ fileViewer: true, terminal: false }), settings.update({ workbenchTheme: 'system' })]);
   await assert.rejects(settings.update({ fileViewer: 'yes' }), { status: 400 });
   await assert.rejects(settings.update({ workbenchTheme: 'automatic' }), { status: 400 });
   const restarted = new WorkbenchSettings(path);
   await restarted.load();
-  assert.deepEqual(restarted.value, { fileViewer: true, sendShortcut: 'ctrl-enter', workbenchTheme: 'system' });
+  assert.deepEqual(restarted.value, { fileViewer: true, terminal: false, sendShortcut: 'ctrl-enter', workbenchTheme: 'system' });
   if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600);
+});
+
+test('archiving persists and a new request revives its own conversation without moving pending tasks', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'humanagent-archive-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const path = join(directory, 'history.sqlite');
+  let tasks = new Tasks(path);
+  t.after(() => tasks?.close());
+  const signal = new AbortController().signal;
+  const first = { conversationId: 'one', messageId: 'first', label: 'Title', prompt: 'First', files: [] };
+  const firstReply = tasks.request('human', first, signal);
+  assert.deepEqual(tasks.setArchived(['one'], true), []);
+  tasks.reply(tasks.pending()[0].id, 'Reply');
+  assert.equal(await firstReply, 'Reply');
+  assert.deepEqual(tasks.setArchived(['one', 'one', 'missing'], true), ['one']);
+  tasks.close();
+  tasks = new Tasks(path);
+  assert.equal(tasks.summarize()[0].archived, true);
+  assert.equal(await tasks.request('human', first, signal), 'Reply');
+  assert.equal(tasks.summarize()[0].archived, true);
+  assert.deepEqual(tasks.setArchived(['one'], false), ['one']);
+  assert.deepEqual(tasks.setArchived(['one'], true), ['one']);
+  const followup = tasks.request('human', { ...first, messageId: 'second', prompt: 'Second' }, signal);
+  assert.deepEqual(tasks.summarize().map(({ archived, status }) => ({ archived, status })), [
+    { archived: false, status: 'pending' }, { archived: false, status: 'submitted' },
+  ]);
+  tasks.reply(tasks.pending()[0].id, 'Follow-up');
+  assert.equal(await followup, 'Follow-up');
+  tasks.close();
+  tasks = undefined;
 });
 
 test('Windows previews resolve drive and UNC paths without depending on the current drive', () => {
@@ -107,9 +137,9 @@ test('registry needs no password and stores private configuration separately fro
   const path = join(directory, 'agents.json');
   const registry = new Registry(path);
   await registry.load();
-  assert.deepEqual(registry.aliases(), ['human']);
+  assert.deepEqual(registry.aliases(), ['anonymous']);
   await Promise.all([registry.put(model), registry.put({ alias: '人工-1', kind: 'human' })]);
-  assert.deepEqual(registry.aliases(), ['human', 'gpt', '人工-1']);
+  assert.deepEqual(registry.aliases(), ['anonymous', 'gpt', '人工-1']);
   assert.deepEqual(registry.entriesForOperator()[1], {
     alias: model.alias, kind: model.kind, model: model.model, baseURL: model.baseURL, hasKey: true,
   });
@@ -123,6 +153,10 @@ test('registry needs no password and stores private configuration separately fro
   await assert.rejects(restarted.put(model), { status: 409 });
   await restarted.put({ ...model, alias: 'gpt-edited', apiKey: '' }, 'gpt');
   assert.equal(restarted.get('gpt-edited').apiKey, model.apiKey);
+
+  await writeFile(path, JSON.stringify([{ alias: 'human', kind: 'human' }]));
+  await restarted.load();
+  assert.deepEqual(restarted.aliases(), ['human']);
 });
 
 test('manual follow-ups survive reopening and interrupted work cannot accept a stale reply', async (t) => {

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>人工任务工作台 · DSH</title>
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./vendor/xterm.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -20,6 +21,10 @@
           <span class="file-tool-icon" aria-hidden="true"></span>
           <span><strong>本地文件查看器</strong><small>输入工作区路径，预览文本或图片</small></span>
         </button>
+        <button id="open-terminal" type="button" aria-controls="terminal-panel" aria-expanded="false">
+          <span class="tool-icon" id="terminal-icon"></span>
+          <span><strong>终端</strong><small>在当前会话的工作目录打开 Shell</small></span>
+        </button>
       </div>
     </details>
     <span id="connection" class="connection" role="status" data-state="loading">正在连接</span>
@@ -31,16 +36,45 @@
         <h2 id="queue-heading">代理会话</h2>
         <span id="pending" class="badge amber" hidden></span>
       </header>
+      <div class="archive-subbar" id="archive-subbar" hidden>
+        <button type="button" class="archive-back" id="archive-back">← 返回活跃会话</button>
+        <input type="search" id="archive-search" aria-label="搜索已归档会话" placeholder="搜索已归档会话…">
+      </div>
       <nav id="task-tabs" class="task-tabs" aria-label="子代理会话"></nav>
+      <footer class="sidebar-footer" id="archive-footer">
+        <button class="archive-entry" type="button" id="archive-open" aria-controls="task-tabs">
+          <span id="archive-icon"></span><span>已归档会话</span><span class="archive-count" id="archive-count">0</span>
+        </button>
+      </footer>
     </aside>
     <section class="workbench" aria-labelledby="conversation-title">
       <header class="conversation-head">
         <h2 id="conversation-title">会话</h2>
         <span id="conversation-alias" class="alias" hidden></span>
+        <span id="archived-tag" class="badge archived-tag" hidden>已归档</span>
       </header>
+      <div class="archive-banner" id="archive-banner" hidden>
+        <span>该会话已归档，可以查看历史记录。</span>
+        <button type="button" class="small" id="restore-current">还原至活跃列表</button>
+      </div>
       <div id="task" class="task-area"><p class="metadata">正在加载会话…</p></div>
       <div id="composer" class="composer" hidden></div>
     </section>
+    <aside class="terminal-panel" id="terminal-panel" aria-label="工作台终端" hidden>
+      <header class="terminal-head">
+        <div class="terminal-heading">
+          <h2>终端</h2>
+          <span class="terminal-status" role="status"></span>
+        </div>
+        <div class="terminal-actions">
+          <button type="button" data-restart hidden>重新连接</button>
+          <button type="button" data-insert title="将选中的文本或最近输出插入回复框">插入输出</button>
+          <button type="button" data-clear>清屏</button>
+          <button type="button" data-close class="terminal-close" aria-label="关闭终端">×</button>
+        </div>
+      </header>
+      <div class="terminal-output"></div>
+    </aside>
   </main>
   <dialog id="file-dialog" class="file-dialog" aria-labelledby="file-viewer-title">
     <header class="file-dialog-head">
@@ -49,6 +83,6 @@
     </header>
     <div id="file-viewer" class="file-viewer"></div>
   </dialog>
-  <div class="toast" id="toast" role="status" hidden></div>
+  <div class="toast" id="toast" hidden><span role="status" id="toast-message"></span><button type="button" id="toast-undo" class="small" hidden>撤销</button></div>
 </body>
 </html>

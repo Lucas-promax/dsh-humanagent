@@ -3,8 +3,64 @@ window.__ModuleLoader__.load({
   factory(require) {
     const { createElement: h, Fragment, useEffect, useRef, useState } = require('react');
     const defaults = { alias: '', kind: 'human', model: '', baseURL: '', apiKey: '', clearKey: false };
+    const workbenchName = 'dsh-humanagent-workbench';
+    let workbenchWindow;
+    let windowRegistration;
     function root() {
       return new URL('dsh-humanagent/', document.baseURI);
+    }
+
+    function openWorkbench(event, taskId, opened) {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const link = event.currentTarget;
+      if (link.dataset.openDirectly) { opened?.(); return; }
+      event.preventDefault();
+      const url = new URL(link.href);
+      const open = () => {
+        workbenchWindow = window.open(url.href, workbenchName);
+        if (workbenchWindow) {
+          workbenchWindow.focus();
+          opened?.();
+        } else {
+          // A browser may limit deferred pop-ups. Let the next activation use the link directly.
+          link.dataset.openDirectly = 'true';
+        }
+      };
+      if (workbenchWindow && !workbenchWindow.closed) {
+        try {
+          if (workbenchWindow.location.origin === url.origin && workbenchWindow.location.pathname === url.pathname) {
+            workbenchWindow.postMessage({ type: 'dsh-humanagent-focus', taskId }, url.origin);
+            workbenchWindow.focus();
+            opened?.();
+            return;
+          }
+        } catch { /* The old tab may have been navigated away. */ }
+      }
+      const findAcrossTabs = () => {
+        if (typeof BroadcastChannel !== 'function') return open();
+        const channel = new BroadcastChannel(workbenchName);
+        const request = String(Math.random());
+        const fallback = setTimeout(() => { channel.close(); open(); }, 180);
+        channel.addEventListener('message', ({ data }) => {
+          if (data?.type !== 'found' || data.request !== request) return;
+          clearTimeout(fallback);
+          channel.postMessage({ type: 'focus', pageId: data.pageId, taskId });
+          channel.close();
+          opened?.();
+        });
+        channel.postMessage({ type: 'find', request });
+      };
+      const worker = windowRegistration?.active;
+      if (!worker) return findAcrossTabs();
+      const { port1, port2 } = new MessageChannel();
+      const fallback = setTimeout(() => { port1.close(); findAcrossTabs(); }, 450);
+      port1.onmessage = ({ data: found }) => {
+        clearTimeout(fallback);
+        port1.close();
+        if (found) opened?.();
+        else findAcrossTabs();
+      };
+      worker.postMessage({ type: 'focus-workbench', taskId }, [port2]);
     }
 
     async function request(path = 'agents', method = 'GET', body) {
@@ -70,7 +126,7 @@ window.__ModuleLoader__.load({
                 newest.label, newest.attachments ? ` · ${newest.attachments} 个附件` : ''))),
           h('div', { className: 'dsh-humanagent-notice-actions' },
             h('button', { type: 'button', onClick: dismiss }, '稍后处理'),
-            h('a', { href: url.href, target: '_blank', rel: 'noopener noreferrer', onClick: dismiss },
+            h('a', { href: url.href, target: workbenchName, onClick: (event) => openWorkbench(event, newest.id, dismiss) },
               '前往工作台', h('span', { 'aria-hidden': true }, '↗')))));
     }
 
@@ -131,6 +187,15 @@ window.__ModuleLoader__.load({
                 detail && h('small', null, detail))))));
       }
 
+      function toolOption(key, mark, label, description) {
+        return h('label', { className: 'han-settings-card han-setting-row' },
+          h('span', { className: 'han-icon', 'aria-hidden': true }, mark),
+          h('span', { className: 'han-row-label' }, h('strong', null, label), h('span', { className: 'han-description' }, description)),
+          h('input', { type: 'checkbox', role: 'switch', className: 'han-toggle',
+            'aria-label': label, checked: settings[key], disabled: busy,
+            onChange: (event) => saveSetting({ [key]: event.target.checked }) }));
+      }
+
       function field(name, label, attributes = {}) {
         return h('label', { className: 'han-field' }, label, h('input', {
           value: draft[name], disabled: busy,
@@ -189,7 +254,7 @@ window.__ModuleLoader__.load({
             h('h2', null, '代理别名'),
             h('div', { className: 'han-actions' },
               h('button', { type: 'button', className: 'han-button', onClick: () => edit(), disabled: busy }, '＋ 注册代理'),
-              h('a', { href: root().href, target: '_blank', rel: 'noopener noreferrer', className: 'han-button han-primary' }, '打开人工任务工作台 ↗'))),
+              h('a', { href: root().href, target: workbenchName, className: 'han-button han-primary', onClick: (event) => openWorkbench(event) }, '打开人工任务工作台 ↗'))),
           h('p', { className: 'han-description' }, '注册后，到「插件 → 子智能体」，开启“允许 Agent 为子智能体选择模型”选项'),
           form,
           !registry && !error && h('p', { className: 'han-description' }, '正在读取代理…'),
@@ -202,13 +267,8 @@ window.__ModuleLoader__.load({
         settings && h(Fragment, null,
           h('section', { className: 'han-section' },
             h('h2', null, '工作台工具箱'),
-            h('label', { className: 'han-settings-card han-setting-row' },
-              h('span', { className: 'han-icon', 'aria-hidden': true }, '▤'),
-              h('span', { className: 'han-row-label' }, h('strong', null, '本地文件查看器'),
-                h('span', { className: 'han-description' }, '在工作台右上角预览 dsh 工作区内的文本和图片。')),
-              h('input', { type: 'checkbox', role: 'switch', className: 'han-toggle',
-                'aria-label': '本地文件查看器', checked: settings.fileViewer, disabled: busy,
-                onChange: (event) => saveSetting({ fileViewer: event.target.checked }) }))),
+            toolOption('fileViewer', '▤', '本地文件查看器', '预览 dsh 工作区内的文本和图片。'),
+            toolOption('terminal', '›_', '终端', '以运行 dsh 的账号在当前会话目录启动交互式 Shell。')),
           h('section', { className: 'han-section' },
             h('h2', null, '工作台偏好'),
             preference('工作台配色', '用于人工任务工作台和独立文件查看页。', 'workbenchTheme', [
@@ -226,6 +286,9 @@ window.__ModuleLoader__.load({
     }
 
     function apply(ctx) {
+      void navigator.serviceWorker?.register(new URL('workbench-window.js', root())).then((registration) => {
+        windowRegistration = registration;
+      }).catch(() => {});
       ctx.effect(() => ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
         name: 'plugins.bundle.config',
         key: 'dsh-humanagent',

@@ -9,7 +9,7 @@ export class InputError extends Error {
   }
 }
 
-const defaultHuman = { alias: 'human', kind: 'human' };
+const defaultHuman = { alias: 'anonymous', kind: 'human' };
 
 export class Registry {
   #agents = new Map([[defaultHuman.alias, defaultHuman]]);
